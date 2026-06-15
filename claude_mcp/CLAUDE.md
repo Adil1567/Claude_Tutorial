@@ -27,6 +27,12 @@ Environment variables are loaded from `.env` — use `python-dotenv` or `export 
 2. Fix and retest — if the script uses paid API calls, confirm before re-running
 3. Update the relevant workflow with what you learned (rate limits, batch endpoints, timing quirks)
 
+## Firecrawl MCP
+
+A Firecrawl MCP server is configured for this project (`.mcp.json`). Use it for all web scraping, searching, and data gathering tasks.
+
+Before using any Firecrawl tool, consult `workflows/firecrawl_cheatsheet.md` — it documents all available tools (`firecrawl_scrape`, `firecrawl_search`, `firecrawl_crawl`, `firecrawl_map`, `firecrawl_extract`, `firecrawl_interact`, `firecrawl_agent`, `firecrawl_monitor_*`), their parameters, and common patterns.
+
 ## Workflow Files
 
 Workflows are the source of truth for what to do and how. Don't create or overwrite a workflow file without asking first — they're meant to be refined, not replaced.
