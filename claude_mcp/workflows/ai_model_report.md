@@ -2,9 +2,9 @@
 
 ## Objective
 
-Scrape the latest popular open-source LLMs released or trending in 2026 from HuggingFace, generate a structured HTML report, and email it to adil70722156@gmail.com.
+Discover the latest popular open-source LLMs trending in 2026, generate a structured HTML report, and email it to adil70722156@gmail.com.
 
-Run this workflow every two weeks (scheduled: Monday 6 AM).
+Run this workflow every two weeks (scheduled: 1st and 15th of each month at 6 AM Almaty / 1 AM UTC).
 
 ---
 
@@ -13,39 +13,66 @@ Run this workflow every two weeks (scheduled: Monday 6 AM).
 - Firecrawl MCP tools (available via `.mcp.json`)
 - `RESEND_API_KEY` set in `.env`
 
+## Important Rules
+
+- **Always use `uv run`** for all Python scripts — never bare `python`
+- **Firecrawl format**: always `formats: ["markdown"]` — never `formats: ["extract"]` or `formats: ["query"]` (invalid)
+- **No direct HTTP calls** to external hosts — all fetching goes through Firecrawl MCP
+
 ---
 
 ## Tool Sequence
 
-### Step 1 — Discover recent models
+### Step 1 — Build a candidate pool (run everything in parallel)
 
-**Step 1a — Discover from HuggingFace and OpenRouter (automated)**
+**Step 1a — Automated discovery**
 
 ```bash
-python tools/discover_models.py --days 14 --top 10
+uv run python tools/discover_models.py --days 14 --top 10
 ```
 
 Writes `.tmp/candidates.json` with:
 - HuggingFace Hub — newest non-quantized text-generation models (last 14 days, min 1k downloads)
 - OpenRouter — 10 most recently added commercially-served models
 
-**Step 1b — Check Qwen monitor for new announcements (Claude MCP)**
+> **Cloud note:** `discover_models.py` makes direct HTTP calls and will fail in the cloud environment. The cloud routine replaces this step with Firecrawl scrapes of 5 curated pages.
 
-Call `firecrawl_monitor_checks` for the Qwen monitor (ID in `.tmp/monitor_ids.json`):
+**Step 1b — Scrape 5 curated source pages (run in parallel)**
 
-| Provider | Monitor ID |
-|----------|-----------|
-| Qwen | `019ecb24-0da8-753d-9e45-69e0e772c9be` |
+Use `firecrawl_scrape(url, formats: ["markdown"], onlyMainContent: true)` on each. Extract 15–20 model names/URLs per source to supplement Step 1a:
 
-Call `firecrawl_monitor_checks` with `monitorId: "019ecb24-0da8-753d-9e45-69e0e772c9be"`, `limit: 5`, `status: "completed"`. Read the `diff.text` field of each recent check and extract any Qwen model names mentioned. Add these as additional candidates (with `source_url` from the check) to your scraping list alongside `.tmp/candidates.json`.
+| # | URL | What to extract |
+|---|-----|-----------------|
+| 1 | `https://huggingface.co/models?pipeline_tag=text-generation&sort=trending` | Model org/name slugs |
+| 2 | `https://openrouter.ai/models` | Open-weight model names |
+| 3 | `https://ollama.com/library` | Model names (map to HF org/model) |
+| 4 | `https://artificialanalysis.ai/models` | Model names from leaderboard |
+| 5 | `https://openrouter.ai/api/v1/models` | Parse `data[].id` fields for org/model |
 
-If fewer than 5 total candidates are found, re-run Step 1a with `--days 30`.
+**Step 1c — Run 3 web searches**
+
+Use `firecrawl_search` with each query to catch models trending on news/blogs:
+- `"new open source large language model released 2026"`
+- `"best new LLM benchmark 2026 huggingface"`
+- `"open source model release announcement June 2026"`
+
+**Step 1d — Check Qwen monitor**
+
+Call `firecrawl_monitor_checks` with `monitorId: "019ecb24-0da8-753d-9e45-69e0e772c9be"`, `limit: 5`, `status: "completed"`. Read `diff.text` from each result and extract any Qwen model names.
+
+**Ranking — select the top 10 final models:**
+1. Models appearing in 2+ sources rank highest (cross-source = popular AND notable)
+2. Among those, prefer models released or updated in the last 30 days
+3. Fill remaining slots with single-source models that are newest by release date
+4. Skip fine-tunes, GGUF quantizations, and merged models — base and instruct only
+
+All final URLs must resolve to `https://huggingface.co/<org>/<model>`.
 
 ---
 
-### Step 2 — Scrape each model card
+### Step 2 — Scrape each model card (run all 10 in parallel)
 
-For each model, use `firecrawl_scrape`:
+For each model use `firecrawl_scrape`:
 ```json
 {
   "url": "https://huggingface.co/<org>/<model>",
@@ -70,19 +97,18 @@ From each model card extract:
 
 ---
 
-### Step 3 — Scrape architecture summary (if paper link found)
+### Step 3 — Scrape arXiv abstracts (run in parallel)
 
 For each model that has an arXiv link, scrape the abstract:
 ```json
 {
   "url": "https://arxiv.org/abs/<paper-id>",
-  "formats": ["query"],
-  "queryOptions": {
-    "prompt": "Summarise the model architecture and key training innovations in 2-3 sentences.",
-    "mode": "freeform"
-  }
+  "formats": ["markdown"],
+  "onlyMainContent": true
 }
 ```
+
+Extract a 2–3 sentence summary of the model architecture and key training innovations.
 
 If no arXiv link, write a 2–3 sentence summary from the model card's overview section.
 
@@ -90,10 +116,12 @@ If no arXiv link, write a 2–3 sentence summary from the model card's overview 
 
 ### Step 4 — Save raw data
 
-Once all models are scraped, assemble a JSON array and run:
+Assemble a JSON array of all 10 models. **Do NOT pass it as a CLI argument** (shell escaping fails for large JSON). Instead:
 
+1. Use the Write tool to write the JSON array to `.tmp/models_input.json`
+2. Run:
 ```bash
-python tools/scrape_hf_models.py '<json-array-string>'
+uv run python tools/scrape_hf_models.py < .tmp/models_input.json
 ```
 
 This writes `.tmp/models_raw.json`. Each entry must match this schema:
@@ -123,7 +151,7 @@ Use `null` for any field not found on the model card.
 ### Step 5 — Generate HTML report
 
 ```bash
-python tools/generate_report.py
+uv run python tools/generate_report.py
 ```
 
 Reads `.tmp/models_raw.json`, writes `.tmp/report.html`.
@@ -133,7 +161,7 @@ Reads `.tmp/models_raw.json`, writes `.tmp/report.html`.
 ### Step 6 — Send email
 
 ```bash
-python tools/send_email.py
+uv run python tools/send_email.py
 ```
 
 Sends `.tmp/report.html` to adil70722156@gmail.com via Resend API (`RESEND_API_KEY` in `.env`).
@@ -148,7 +176,7 @@ Sends `.tmp/report.html` to adil70722156@gmail.com via Resend API (`RESEND_API_K
 | No vLLM section in model card | Set `vllm_serve` to `"See official docs: https://docs.vllm.ai"` |
 | No arXiv paper linked | Summarise from model card overview |
 | Resend API key missing/invalid | Check `RESEND_API_KEY` in `.env` |
-| Fewer than 5 models found | Run Search B with broader terms before giving up |
+| Fewer than 10 models found | Lower threshold — report on however many are available |
 | Model is a fine-tune or GGUF quant | Skip it — base and instruct models only |
 
 ---
