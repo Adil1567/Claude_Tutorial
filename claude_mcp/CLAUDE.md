@@ -9,8 +9,7 @@ This repo uses the **WAT framework** (Workflows, Agents, Tools): AI handles reas
 - `workflows/` — Markdown SOPs defining objectives, required inputs, tool sequence, expected outputs, and edge case handling
 - `tools/` — Python scripts for deterministic execution (API calls, data transforms, file ops)
 - `.tmp/` — Temporary processing files; regenerable, never committed
-- `.env` — API keys and credentials (never store secrets elsewhere)
-- `credentials.json`, `token.json` — Google OAuth (gitignored)
+- `.env` — API keys and credentials (never store secrets elsewhere); requires `RESEND_API_KEY`
 
 ## How to Operate
 

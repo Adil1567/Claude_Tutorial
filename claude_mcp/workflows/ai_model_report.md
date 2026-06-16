@@ -11,8 +11,7 @@ Run this workflow every two weeks (scheduled: Monday 6 AM).
 ## Required Inputs
 
 - Firecrawl MCP tools (available via `.mcp.json`)
-- `credentials.json` in project root (Google OAuth — one-time setup)
-- `token.json` in project root (auto-generated on first auth run)
+- `RESEND_API_KEY` set in `.env`
 
 ---
 
@@ -137,12 +136,7 @@ Reads `.tmp/models_raw.json`, writes `.tmp/report.html`.
 python tools/send_email.py
 ```
 
-Sends `.tmp/report.html` to adil70722156@gmail.com via Gmail API.
-
-If you see a token error, run:
-```bash
-python tools/send_email.py --reauth
-```
+Sends `.tmp/report.html` to adil70722156@gmail.com via Resend API (`RESEND_API_KEY` in `.env`).
 
 ---
 
@@ -153,7 +147,7 @@ python tools/send_email.py --reauth
 | Model card scrape returns empty | Retry with `waitFor: 10000`, `proxy: "stealth"` |
 | No vLLM section in model card | Set `vllm_serve` to `"See official docs: https://docs.vllm.ai"` |
 | No arXiv paper linked | Summarise from model card overview |
-| Gmail token expired | Run `python tools/send_email.py --reauth` |
+| Resend API key missing/invalid | Check `RESEND_API_KEY` in `.env` |
 | Fewer than 5 models found | Run Search B with broader terms before giving up |
 | Model is a fine-tune or GGUF quant | Skip it — base and instruct models only |
 
@@ -161,4 +155,4 @@ python tools/send_email.py --reauth
 
 ## Expected Output
 
-Email to adil70722156@gmail.com with subject `AI Model Report — YYYY-MM-DD` containing an HTML report with one card per model covering all fields above.
+Email sent via Resend to adil70722156@gmail.com with subject `AI Model Report — YYYY-MM-DD` containing an HTML report with one card per model covering all fields above.
