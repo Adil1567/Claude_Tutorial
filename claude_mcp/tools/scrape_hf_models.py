@@ -3,6 +3,10 @@ Accepts a JSON array of model data (scraped by Claude via Firecrawl) and writes
 it to .tmp/models_raw.json for downstream processing.
 
 Usage:
+    # Preferred — avoids shell escaping issues with large JSON:
+    python tools/scrape_hf_models.py < .tmp/models_input.json
+
+    # Legacy — CLI arg (only safe for small JSON without quotes/newlines):
     python tools/scrape_hf_models.py '<json-array-string>'
 """
 
@@ -30,11 +34,14 @@ def validate_model(model: dict, index: int) -> dict:
 
 
 def main():
-    if len(sys.argv) < 2:
+    if len(sys.argv) >= 2:
+        raw = sys.argv[1]
+    elif not sys.stdin.isatty():
+        raw = sys.stdin.read()
+    else:
         print("Usage: python tools/scrape_hf_models.py '<json-array-string>'")
+        print("       python tools/scrape_hf_models.py < .tmp/models_input.json")
         sys.exit(1)
-
-    raw = sys.argv[1]
 
     try:
         models = json.loads(raw)
