@@ -35,30 +35,20 @@ Writes `.tmp/candidates.json` with:
 - HuggingFace Hub — newest non-quantized text-generation models (last 14 days, min 1k downloads)
 - OpenRouter — 10 most recently added commercially-served models
 
-> **Cloud note:** `discover_models.py` makes direct HTTP calls and will fail in the cloud environment. The cloud routine replaces this step with Firecrawl scrapes of 5 curated pages.
+> **Cloud note:** `discover_models.py` makes direct HTTP calls and will fail in the cloud environment. The cloud routine replaces this step with Firecrawl scrapes of curated pages below.
 
-**Step 1b — Scrape 5 curated source pages (run in parallel)**
+**Step 1b — Scrape curated source pages (run in parallel)**
 
 Use `firecrawl_scrape(url, formats: ["markdown"], onlyMainContent: true)` on each. Extract 15–20 model names/URLs per source to supplement Step 1a:
 
-| # | URL | What to extract |
-|---|-----|-----------------|
-| 1 | `https://huggingface.co/models?pipeline_tag=text-generation&sort=trending` | Model org/name slugs |
-| 2 | `https://openrouter.ai/models` | Open-weight model names |
-| 3 | `https://ollama.com/library` | Model names (map to HF org/model) |
-| 4 | `https://artificialanalysis.ai/models` | Model names from leaderboard |
-| 5 | `https://openrouter.ai/api/v1/models` | Parse `data[].id` fields for org/model |
+| # | URL | What to extract | Notes |
+|---|-----|-----------------|-------|
+| 1 | `https://huggingface.co/models?pipeline_tag=text-generation&sort=trending` | Model org/name slugs | |
+| 2 | `https://ollama.com/library` | Model names (map to HF org/model) | |
+| 3 | `https://artificialanalysis.ai/models` | Model names from leaderboard | Page is large (~120KB); if result is saved to file, read the file. Use `formats: ["json"]` with `jsonOptions: {prompt: "List all model names visible on the leaderboard", schema: {type: "object", properties: {models: {type: "array", items: {type: "string"}}}}}` as an alternative if markdown is unwieldy. |
+| 4 | `https://openrouter.ai/api/v1/models` | Parse `data[].id` fields for org/model | Result comes wrapped in a markdown code fence: `{"markdown": "```json\n...\n```"}`. Strip the fences before `json.loads()`. Also check `hugging_face_id` field per entry. |
 
-**Step 1c — Run 3 web searches**
-
-Use `firecrawl_search` with each query to catch models trending on news/blogs:
-- `"new open source large language model released 2026"`
-- `"best new LLM benchmark 2026 huggingface"`
-- `"open source model release announcement June 2026"`
-
-**Step 1d — Check Qwen monitor**
-
-Call `firecrawl_monitor_checks` with `monitorId: "019ecb24-0da8-753d-9e45-69e0e772c9be"`, `limit: 5`, `status: "completed"`. Read `diff.text` from each result and extract any Qwen model names.
+> **Removed sources:** `openrouter.ai/models` (fully JS-rendered, returns only filter HTML — no model list). Use source 4 (the API endpoint) instead.
 
 **Ranking — select the top 10 final models:**
 1. Models appearing in 2+ sources rank highest (cross-source = popular AND notable)
@@ -86,12 +76,12 @@ If the result is empty or minimal, retry with `waitFor: 10000` and `proxy: "stea
 
 From each model card extract:
 - Full model name and HuggingFace URL
-- Total parameters and active parameters (if MoE)
+- Total parameters and active parameters (if MoE) — **use the count stated in the model card introduction text**, not the HF sidebar (the sidebar reflects stored weight file size for quantized models, not architectural param count)
 - Architecture type: `MoE` or `Dense`
 - Context length (native and extended if YaRN/RoPE)
 - Benchmark scores (MMLU, MATH, HumanEval, or whatever is listed)
-- vLLM serve command (look for `vllm serve` in the card)
-- Recommended sampling parameters: Temperature, TopP, TopK, MinP — separately for thinking/non-thinking modes if applicable
+- Serving command — look for `vllm serve` first; if absent, look for `sglang.launch_server` or `python -m sglang.launch_server` and record that instead (prefix the value with `[SGLang] `)
+- Recommended sampling parameters: Temperature, TopP, TopK, MinP — separately for thinking/non-thinking modes if applicable. If no sampling params are found on the card, default to: `thinking={temperature: 0.6, top_p: 0.95, top_k: 20, min_p: 0}`, `normal={temperature: 0.7, top_p: 0.8, top_k: 20, min_p: 0}`
 - Transformers quickstart Python snippet
 - Link to arXiv paper (look for `arxiv.org/abs/` in the card)
 
@@ -173,11 +163,14 @@ Sends `.tmp/report.html` to adil70722156@gmail.com via Resend API (`RESEND_API_K
 | Situation | Action |
 |-----------|--------|
 | Model card scrape returns empty | Retry with `waitFor: 10000`, `proxy: "stealth"` |
-| No vLLM section in model card | Set `vllm_serve` to `"See official docs: https://docs.vllm.ai"` |
+| No `vllm serve` in model card | Look for SGLang command; prefix value with `[SGLang] `. If neither found, set to `"See official docs: https://docs.vllm.ai"` |
+| No sampling params on card | Use defaults: thinking={temp:0.6, top_p:0.95, top_k:20}, normal={temp:0.7, top_p:0.8, top_k:20} |
 | No arXiv paper linked | Summarise from model card overview |
 | Resend API key missing/invalid | Check `RESEND_API_KEY` in `.env` |
 | Fewer than 10 models found | Lower threshold — report on however many are available |
 | Model is a fine-tune or GGUF quant | Skip it — base and instruct models only |
+| ArtificialAnalysis.ai returns >100KB | Result saved to file by Firecrawl; read the file path returned, or switch to JSON extraction mode |
+| OpenRouter API JSON is fence-wrapped | Strip ` ```json ` and ` ``` ` delimiters before parsing |
 
 ---
 
